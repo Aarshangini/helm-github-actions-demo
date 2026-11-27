@@ -1,0 +1,68 @@
+
+name: CI-CD with Helm Deployment
+
+on:
+  push:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-deploy:
+
+    runs-on: [self-hosted, Windows, X64]
+
+    steps:
+
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Test Application
+        shell: pwsh
+        run: |
+          if (!(Test-Path "index.html")) {
+            throw "Application file is missing"
+          }
+          Write-Host "Application validation successful"
+
+      - name: Helm Lint
+        shell: pwsh
+        run: |
+          helm lint ./helm/sample-web
+
+      - name: Build Docker Image
+        shell: pwsh
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build --pull=false -t sample-web-app:$env:IMAGE_TAG .
+          docker tag sample-web-app:$env:IMAGE_TAG sample-web-app:latest
+
+      - name: Deploy with Helm
+        shell: pwsh
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          kubectl get nodes
+
+          helm upgrade --install sample-web ./helm/sample-web `
+            --namespace demo `
+            --create-namespace `
+            --set image.repository=sample-web-app `
+            --set image.tag="$env:IMAGE_TAG"
+
+          kubectl rollout status deployment/sample-web `
+            --namespace demo `
+            --timeout=180s
+
+      - name: Verify Deployment
+        shell: pwsh
+        run: |
+          kubectl get pods -n demo
+          kubectl get services -n demo
+
+          Write-Host "CI/CD Pipeline Completed Successfully!"
